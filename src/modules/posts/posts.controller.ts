@@ -26,6 +26,17 @@ export class PostsController {
     return this.postsService.getUserPosts(id, currentUserId);
   }
 
+  @ApiOperation({
+    summary: 'Social tab feed — posts from followed users + self (R-018)',
+  })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Get('posts/feed')
+  async getSocialFeed(@Req() req: Request) {
+    const currentUserId = (req.user as any)?.userId ?? (req.user as any)?.id;
+    return this.postsService.getSocialFeed(currentUserId);
+  }
+
   @ApiOperation({ summary: 'Create a personal profile post' })
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)

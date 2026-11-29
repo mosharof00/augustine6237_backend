@@ -14,6 +14,9 @@ describe('PostsService', () => {
     user: {
       findFirst: jest.fn(),
     },
+    userFollow: {
+      findMany: jest.fn(),
+    },
     postCommunity: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
@@ -87,6 +90,68 @@ describe('PostsService', () => {
       expect(res.data[0].is_liked).toBe(true);
       expect(res.data[0].likes_count).toBe(1);
       expect(res.data[0].comments_count).toBe(3);
+    });
+  });
+
+  describe('getSocialFeed', () => {
+    it('should return posts from followed users + self', async () => {
+      mockPrismaService.userFollow.findMany.mockResolvedValue([
+        { following_id: 'user-2' },
+      ]);
+      mockPrismaService.postCommunity.findMany.mockResolvedValue([
+        {
+          id: 'post-1',
+          content: 'Social hello',
+          image_url: null,
+          location_tag: null,
+          created_at: new Date('2026-11-29T12:00:00Z'),
+          user: {
+            id: 'user-2',
+            name: 'Sam',
+            username: 'sam',
+            avatar: null,
+          },
+          likes: [],
+          _count: { likes: 0, comments: 0 },
+        },
+      ]);
+
+      const res = await service.getSocialFeed('user-1');
+      expect(res.success).toBe(true);
+      expect(res.data).toHaveLength(1);
+      expect(mockPrismaService.postCommunity.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { author_id: { in: ['user-1', 'user-2'] } },
+        }),
+      );
+    });
+
+    it('should fall back to recent posts when follow graph is empty', async () => {
+      mockPrismaService.userFollow.findMany.mockResolvedValue([]);
+      mockPrismaService.postCommunity.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            id: 'post-public',
+            content: 'Public post',
+            image_url: null,
+            location_tag: null,
+            created_at: new Date('2026-11-29T12:00:00Z'),
+            user: {
+              id: 'user-9',
+              name: 'Pat',
+              username: 'pat',
+              avatar: null,
+            },
+            likes: [],
+            _count: { likes: 2, comments: 1 },
+          },
+        ]);
+
+      const res = await service.getSocialFeed('user-1');
+      expect(res.success).toBe(true);
+      expect(res.data[0].id).toBe('post-public');
+      expect(mockPrismaService.postCommunity.findMany).toHaveBeenCalledTimes(2);
     });
   });
 

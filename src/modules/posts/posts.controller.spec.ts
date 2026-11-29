@@ -7,6 +7,7 @@ describe('PostsController', () => {
 
   const mockPostsService = {
     getUserPosts: jest.fn(),
+    getSocialFeed: jest.fn(),
     createPost: jest.fn(),
     deletePost: jest.fn(),
     toggleLike: jest.fn(),
@@ -44,6 +45,18 @@ describe('PostsController', () => {
     const res = await controller.getUserPosts('u2', req);
     expect(res.success).toBe(true);
     expect(mockPostsService.getUserPosts).toHaveBeenCalledWith('u2', 'u1');
+  });
+
+  it('should call getSocialFeed', async () => {
+    mockPostsService.getSocialFeed.mockResolvedValue({
+      success: true,
+      data: [],
+    });
+    const req = { user: { userId: 'u1' } } as any;
+
+    const res = await controller.getSocialFeed(req);
+    expect(res.success).toBe(true);
+    expect(mockPostsService.getSocialFeed).toHaveBeenCalledWith('u1');
   });
 
   it('should call createPost', async () => {
