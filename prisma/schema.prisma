@@ -1,3 +1,9 @@
+// Meggram P0 note (T-BE-100): leftover template models still present and must
+// NOT be used for product features — e.g. Request/Feedback (volunteer), some
+// Message/Conversation fields from prior boilerplates. Prefer Meggram domain
+// models (User, Bet*, Wallet*, PostCommunity, UserFollow, Gaming*, etc.).
+// Do not drop tables in P0 without an explicit migration task.
+
 generator client {
   provider = "prisma-client"
   output   = "./generated"

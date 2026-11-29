@@ -11,6 +11,7 @@ const mockAuthService = {
     .mockResolvedValue({ success: true, data: { id: 1, name: 'Test User' } }),
   register: jest.fn().mockResolvedValue({ success: true }),
   login: jest.fn().mockResolvedValue({
+    success: true,
     authorization: { access_token: 'access', refresh_token: 'refresh' },
     user: { id: 1, email: 'test@example.com' },
   }),
@@ -117,10 +118,7 @@ describe('AuthController', () => {
   });
 
   it('should refresh token', async () => {
-    const result = await controller.refreshToken(
-      { user: { userId: 1 } } as any,
-      { refresh_token: 'refresh' },
-    );
+    const result = await controller.refreshToken({ refresh_token: 'refresh' });
     expect(result.authorization.access_token).toBe('new_access');
   });
 

@@ -5,6 +5,9 @@ import { UserRepository } from '../user/user.repository';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 
+/** Meggram OTP lifetime — keep in sync with mail copy + web/app countdown. */
+export const OTP_EXPIRY_MINUTES = 10;
+
 @Injectable()
 export class UcodeRepository {
   constructor(
@@ -17,14 +20,14 @@ export class UcodeRepository {
    * @param userId - user id
    * @param isOtp - if true, generate 6 digit OTP
    * @param email - optional email (uses user's email if not provided)
-   * @param time - expiry time in minutes (default 5 minutes)
+   * @param time - expiry time in minutes (default OTP_EXPIRY_MINUTES)
    * @returns
    */
   async createToken({
     userId,
     isOtp = false,
     email = null,
-    time = 5,
+    time = OTP_EXPIRY_MINUTES,
   }: {
     userId: string;
     isOtp?: boolean;

@@ -16,24 +16,37 @@ export class LocalAuthGuard extends AuthGuard('local') {
   }
 
   handleRequest(err, user, info, context: ExecutionContext, status) {
-    // You can throw an exception based on either "info" or "err" arguments
     const request = context.switchToHttp().getRequest();
     const { email, password } = request.body;
 
     if (err || !user) {
       if (!email) {
-        throw new HttpException(
-          { message: 'email not provided' },
-          HttpStatus.OK,
-        );
-      } else if (!password) {
-        throw new HttpException(
-          { message: 'password not provided' },
-          HttpStatus.OK,
-        );
-      } else {
-        throw err || new UnauthorizedException();
+        throw new HttpException('Email is required', HttpStatus.BAD_REQUEST);
       }
+      if (!password) {
+        throw new HttpException('Password is required', HttpStatus.BAD_REQUEST);
+      }
+      if (err instanceof UnauthorizedException) {
+        const response = err.getResponse();
+        const detail =
+          typeof response === 'string'
+            ? response
+            : typeof response === 'object' &&
+                response &&
+                'message' in response &&
+                typeof (response as { message?: unknown }).message === 'string'
+              ? (response as { message: string }).message
+              : err.message;
+        if (
+          detail.toLowerCase().includes('verify your email') ||
+          detail.toLowerCase().includes('token is required') ||
+          detail.toLowerCase().includes('invalid token')
+        ) {
+          throw new UnauthorizedException(detail);
+        }
+        throw new UnauthorizedException('Incorrect email or password');
+      }
+      throw err || new UnauthorizedException('Incorrect email or password');
     }
     return user;
   }

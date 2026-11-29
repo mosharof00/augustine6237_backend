@@ -1,13 +1,20 @@
 // external imports
 import { InjectRedis } from '@nestjs-modules/ioredis';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import Redis from 'ioredis';
 
 //internal imports
 import { StringHelper } from '../../common/helper/string.helper';
 import { TajulStorage } from '../../common/lib/Disk/TajulStorage';
-import { UcodeRepository } from '../../common/repository/ucode/ucode.repository';
+import {
+  OTP_EXPIRY_MINUTES,
+  UcodeRepository,
+} from '../../common/repository/ucode/ucode.repository';
 import { UserRepository } from '../../common/repository/user/user.repository';
 import appConfig from '../../config/app.config';
 import { MailService } from '../../mail/mail.service';
@@ -113,50 +120,47 @@ export class AuthService {
         type: type,
       });
 
-      if (user == null && user.success == false) {
+      if (!user || user.success === false || !user.data?.id) {
         return {
           success: false,
-          message: 'Failed to create account',
+          message: user?.message || 'Failed to create account',
         };
       }
 
-      // // create stripe customer account
-      // const stripeCustomer = await StripePayment.createCustomer({
-      //   user_id: user.data.id,
-      //   email: email,
-      //   name: name,
-      // });
+      // Create + email a 6-digit OTP for Meggram email verification
+      const otp = await this.ucodeRepository.createToken({
+        userId: user.data.id,
+        isOtp: true,
+        time: OTP_EXPIRY_MINUTES,
+      });
 
-      // if (stripeCustomer) {
-      //   await this.prisma.user.update({
-      //     where: {
-      //       id: user.data.id,
-      //     },
-      //     data: {
-      //       billing_id: stripeCustomer.id,
-      //     },
-      //   });
-      // }
-
-      // // ----------------------------------------------------
-      // // create otp code
-      // const token = await this.ucodeRepository.createToken({
-      //   userId: user.data.id,
-      //   isOtp: true,
-      //   time: 2,
-      // });
-
-      // // send otp code to email
-      // await this.mailService.sendOtpCodeToEmail({
-      //   email: email,
-      //   name: name,
-      //   otp: token,
-      // });
+      if (otp) {
+        try {
+          await this.mailService.sendOtpCodeToEmail({
+            email: email,
+            name: name,
+            otp: otp,
+            expiresInMinutes: OTP_EXPIRY_MINUTES,
+          });
+        } catch (mailError) {
+          // Account exists; client can use resend-verification-email.
+          console.error('OTP email failed after register', mailError);
+        }
+      }
 
       return {
         success: true,
-        message: 'Account created successfully',
-        data: user,
+        message:
+          'Account created successfully. Check your email for the verification code.',
+        data: {
+          id: user.data.id,
+          name: user.data.name,
+          email: user.data.email,
+          phone_number: user.data.phone_number,
+          type: user.data.type,
+          status: user.data.status ?? 1,
+          expires_in_minutes: OTP_EXPIRY_MINUTES,
+        },
       };
     } catch (error) {
       return {
@@ -199,18 +203,21 @@ export class AuthService {
       }
       // ---------------------------------------------------------
 
-      const payload = { email: email, sub: userId, type: 'user' };
-
-      const accessToken = this.jwtService.sign(payload, { expiresIn: '10d' });
-      const refreshToken = this.jwtService.sign(payload, { expiresIn: '30d' });
-
       const user = await this.userRepository.getUserDetails(userId);
+      const payload = {
+        email: email,
+        sub: userId,
+        type: user?.type || 'CLIENT',
+      };
+
+      const accessToken = this.jwtService.sign(payload, { expiresIn: '1h' });
+      const refreshToken = this.jwtService.sign(payload, { expiresIn: '30d' });
 
       await this.redis.set(
         `refresh_token:${user.id}`,
         refreshToken,
         'EX',
-        60 * 60 * 24 * 7,
+        60 * 60 * 24 * 30,
       );
 
       return {
@@ -310,25 +317,26 @@ export class AuthService {
         const token = await this.ucodeRepository.createToken({
           userId: user.id,
           isOtp: true,
+          time: OTP_EXPIRY_MINUTES,
         });
 
         await this.mailService.sendOtpCodeToEmail({
           email: email,
           name: user.name,
           otp: token,
+          expiresInMinutes: OTP_EXPIRY_MINUTES,
         });
 
         return {
           success: true,
           message: 'We have sent an OTP code to your email',
+          data: { expires_in_minutes: OTP_EXPIRY_MINUTES },
         };
       } else {
-        return {
-          success: false,
-          message: 'Email not found',
-        };
+        throw new NotFoundException('Email not found');
       }
     } catch (error) {
+      if (error instanceof NotFoundException) throw error;
       return {
         success: false,
         message: error.message,
@@ -346,7 +354,7 @@ export class AuthService {
         const token = await this.ucodeRepository.createToken({
           userId: user.id,
           isOtp: true,
-          time: 2,
+          time: OTP_EXPIRY_MINUTES,
         });
 
         // send otp code to email
@@ -354,11 +362,13 @@ export class AuthService {
           email: email,
           name: user.name,
           otp: token,
+          expiresInMinutes: OTP_EXPIRY_MINUTES,
         });
 
         return {
           success: true,
           message: 'We have sent a token code to your email',
+          data: { expires_in_minutes: OTP_EXPIRY_MINUTES },
         };
       } else {
         return {
@@ -471,6 +481,7 @@ export class AuthService {
         const token = await this.ucodeRepository.createToken({
           userId: user.id,
           isOtp: true,
+          time: OTP_EXPIRY_MINUTES,
         });
 
         // send otp code to email
@@ -478,11 +489,13 @@ export class AuthService {
           email: email,
           name: user.name,
           otp: token,
+          expiresInMinutes: OTP_EXPIRY_MINUTES,
         });
 
         return {
           success: true,
           message: 'We have sent a verification code to your email',
+          data: { expires_in_minutes: OTP_EXPIRY_MINUTES },
         };
       } else {
         return {
@@ -506,7 +519,7 @@ export class AuthService {
       });
 
       if (user) {
-        const existToken = await this.ucodeRepository.verifycheckToken({
+        const existToken = await this.ucodeRepository.validateToken({
           email: email,
           token: token,
         });
@@ -517,12 +530,6 @@ export class AuthService {
             password: password,
           });
 
-          // delete otp code
-          await this.ucodeRepository.deleteToken({
-            email: email,
-            token: token,
-          });
-
           return {
             success: true,
             message: 'Password updated successfully',
@@ -530,7 +537,7 @@ export class AuthService {
         } else {
           return {
             success: false,
-            message: 'Invalid token',
+            message: 'Invalid or expired OTP',
           };
         }
       } else {
@@ -588,21 +595,38 @@ export class AuthService {
 
   // ---------------------------------(end)---------------------------------------
 
-  async refreshToken(user_id: string, refreshToken: string) {
+  async refreshToken(refreshToken: string) {
     try {
-      const storedToken = await this.redis.get(`refresh_token:${user_id}`);
-
-      if (!storedToken || storedToken != refreshToken) {
+      if (!refreshToken) {
         return {
           success: false,
           message: 'Refresh token is required',
         };
       }
 
+      let payload: { sub?: string; email?: string; type?: string };
+      try {
+        payload = this.jwtService.verify(refreshToken);
+      } catch {
+        return {
+          success: false,
+          message: 'Invalid or expired refresh token',
+        };
+      }
+
+      const user_id = payload.sub;
       if (!user_id) {
         return {
           success: false,
-          message: 'User not found',
+          message: 'Invalid refresh token',
+        };
+      }
+
+      const storedToken = await this.redis.get(`refresh_token:${user_id}`);
+      if (!storedToken || storedToken !== refreshToken) {
+        return {
+          success: false,
+          message: 'Refresh token revoked or unknown',
         };
       }
 
@@ -614,18 +638,38 @@ export class AuthService {
         };
       }
 
-      const payload = {
+      const nextPayload = {
         email: userDetails.email,
         sub: userDetails.id,
         type: userDetails.type,
       };
-      const accessToken = this.jwtService.sign(payload, { expiresIn: '1h' });
+      const accessToken = this.jwtService.sign(nextPayload, {
+        expiresIn: '1h',
+      });
+      const nextRefreshToken = this.jwtService.sign(nextPayload, {
+        expiresIn: '30d',
+      });
+
+      await this.redis.set(
+        `refresh_token:${userDetails.id}`,
+        nextRefreshToken,
+        'EX',
+        60 * 60 * 24 * 30,
+      );
 
       return {
         success: true,
+        message: 'Token refreshed',
         authorization: {
           type: 'bearer',
           access_token: accessToken,
+          refresh_token: nextRefreshToken,
+        },
+        data: {
+          accessToken,
+          refreshToken: nextRefreshToken,
+          userId: userDetails.id,
+          type: userDetails.type,
         },
       };
     } catch (error) {
@@ -668,17 +712,20 @@ export class AuthService {
           userId: user.id,
           isOtp: true,
           email: email,
+          time: OTP_EXPIRY_MINUTES,
         });
 
         await this.mailService.sendOtpCodeToEmail({
           email: email,
           name: email,
           otp: token,
+          expiresInMinutes: OTP_EXPIRY_MINUTES,
         });
 
         return {
           success: true,
           message: 'We have sent an OTP code to your email',
+          data: { expires_in_minutes: OTP_EXPIRY_MINUTES },
         };
       } else {
         return {
@@ -767,12 +814,11 @@ export class AuthService {
         password: _password,
       });
       if (_isValidPassword) {
-        // Check if email is verified
-        // if (!user.email_verified_at) {
-        //   throw new UnauthorizedException(
-        //     'Please verify your email before logging in',
-        //   );
-        // }
+        if (!user.email_verified_at) {
+          throw new UnauthorizedException(
+            'Please verify your email before logging in',
+          );
+        }
         const { password, ...result } = user;
         if (user.is_two_factor_enabled) {
           if (token) {
@@ -794,18 +840,10 @@ export class AuthService {
         }
         return result;
       } else {
-        throw new UnauthorizedException('Password not matched');
-        // return {
-        //   success: false,
-        //   message: 'Password not matched',
-        // };
+        throw new UnauthorizedException('Incorrect email or password');
       }
     } else {
-      throw new UnauthorizedException('Email not found');
-      // return {
-      //   success: false,
-      //   message: 'Email not found',
-      // };
+      throw new UnauthorizedException('Incorrect email or password');
     }
   }
 

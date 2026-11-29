@@ -12,7 +12,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
@@ -73,7 +72,7 @@ export class AuthController {
     summary: 'User register / Create',
   })
   @ApiBody({
-    description: 'User Type: (ADMIN, CLIENT, EDITOR, MAID, SEEKER, VOLUNTEER)',
+    description: 'Meggram user type: ADMIN | CLIENT',
     type: CreateUserResDto,
   })
   @Post('register')
@@ -143,13 +142,18 @@ export class AuthController {
         fcm_token: body.fcm_token,
       });
 
-      // store to secure cookies
+      if (!response?.success || !response?.authorization?.refresh_token) {
+        return res.status(HttpStatus.UNAUTHORIZED).json(response);
+      }
+
+      // Cookie helps browser clients; SPA also reads tokens from JSON body.
       res.cookie('refresh_token', response.authorization.refresh_token, {
         httpOnly: true,
-        secure: true,
-        maxAge: 1000 * 60 * 60 * 24 * 7,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 1000 * 60 * 60 * 24 * 30,
       });
-      res.json(response);
+      return res.json(response);
     } catch (error) {
       return {
         success: false,
@@ -201,23 +205,16 @@ export class AuthController {
   })
   @Post('forgot-password')
   async forgotPassword(@Body() data: { email: string }) {
-    try {
-      const email = data.email;
-      if (!email) {
-        throw new HttpException('Email not provided', HttpStatus.UNAUTHORIZED);
-      }
-      return await this.authService.forgotPassword(email);
-    } catch (error) {
-      return {
-        success: false,
-        message: 'Something went wrong',
-      };
+    const email = data.email;
+    if (!email) {
+      throw new HttpException('Email not provided', HttpStatus.BAD_REQUEST);
     }
+    // Let Nest filters serialize NotFound / other HttpExceptions.
+    return await this.authService.forgotPassword(email);
   }
 
   // *verify email
-  @ApiExcludeEndpoint()
-  @ApiOperation({ summary: 'Verify email' })
+  @ApiOperation({ summary: 'Verify email with OTP' })
   @Post('verify-email')
   async verifyEmail(@Body() data: VerifyEmailDto) {
     try {
@@ -236,14 +233,13 @@ export class AuthController {
     } catch (error) {
       return {
         success: false,
-        message: 'Failed to verify email',
+        message: error?.message || 'Failed to verify email',
       };
     }
   }
 
   // *resend verification email to verify the email
-  @ApiExcludeEndpoint()
-  @ApiOperation({ summary: 'Resend verification email' })
+  @ApiOperation({ summary: 'Resend verification email OTP' })
   @Post('resend-verification-email')
   async resendVerificationEmail(@Body() data: { email: string }) {
     try {
@@ -402,24 +398,11 @@ export class AuthController {
   }
   //-----------------------------------------------(end)----------------------------------------------------------------------
 
-  @ApiExcludeEndpoint()
-  @ApiOperation({ summary: 'Refresh token' })
-  @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Refresh access token' })
   @Post('refresh-token')
-  async refreshToken(
-    @Req() req: Request,
-    @Body() body: { refresh_token: string },
-  ) {
+  async refreshToken(@Body() body: { refresh_token: string }) {
     try {
-      const user_id = req.user.userId;
-
-      const response = await this.authService.refreshToken(
-        user_id,
-        body.refresh_token,
-      );
-
-      return response;
+      return await this.authService.refreshToken(body.refresh_token);
     } catch (error) {
       return {
         success: false,
@@ -445,21 +428,23 @@ export class AuthController {
     }
   }
 
+  /** Social OAuth not part of Meggram P1 (email/password only). */
   @ApiExcludeEndpoint()
   @Get('google')
-  @UseGuards(AuthGuard('google'))
   async googleLogin(): Promise<any> {
-    return HttpStatus.OK;
+    throw new HttpException(
+      'Google sign-in is not enabled for Meggram',
+      HttpStatus.NOT_IMPLEMENTED,
+    );
   }
 
   @ApiExcludeEndpoint()
   @Get('google/redirect')
-  @UseGuards(AuthGuard('google'))
-  async googleLoginRedirect(@Req() req: Request): Promise<any> {
-    return {
-      statusCode: HttpStatus.OK,
-      data: req.user,
-    };
+  async googleLoginRedirect(): Promise<any> {
+    throw new HttpException(
+      'Google sign-in is not enabled for Meggram',
+      HttpStatus.NOT_IMPLEMENTED,
+    );
   }
 
   // --------------change password---------

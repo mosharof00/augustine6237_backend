@@ -1,11 +1,13 @@
 import { MailerService } from '@nestjs-modules/mailer';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import appConfig from '../config/app.config';
 
 @Injectable()
 export class MailService {
+  private readonly logger = new Logger(MailService.name);
+
   constructor(
     @InjectQueue('mail-queue') private queue: Queue,
     private mailerService: MailerService,
@@ -16,7 +18,6 @@ export class MailService {
       const from = `${process.env.APP_NAME} <${appConfig().mail.from}>`;
       const subject = `${user.fname} is inviting you to ${appConfig().app.name}`;
 
-      // add to queue
       await this.queue.add('sendMemberInvitation', {
         to: member.email,
         from: from,
@@ -29,29 +30,58 @@ export class MailService {
         },
       });
     } catch (error) {
-      console.log(error);
+      this.logger.error('Failed to queue member invitation', error);
     }
   }
 
-  // send otp code for email verification
-  async sendOtpCodeToEmail({ name, email, otp }) {
-    try {
-      const from = `${process.env.APP_NAME} <${appConfig().mail.from}>`;
-      const subject = 'Email Verification';
+  /** Send OTP immediately (sync) so auth verification is not blocked on workers. */
+  async sendOtpCodeToEmail({
+    name,
+    email,
+    otp,
+    expiresInMinutes = 10,
+  }: {
+    name: string;
+    email: string;
+    otp: string;
+    expiresInMinutes?: number;
+  }) {
+    const from = `"${process.env.APP_NAME || 'Meggram'}" <${appConfig().mail.from}>`;
+    const subject = 'Your Meggram verification code';
+    const context = {
+      name,
+      otp,
+      expiresInMinutes,
+      appName: process.env.APP_NAME || 'Meggram',
+    };
 
-      // add to queue
-      await this.queue.add('sendOtpCodeToEmail', {
+    try {
+      await this.mailerService.sendMail({
         to: email,
-        from: from,
-        subject: subject,
+        from,
+        subject,
         template: 'email-verification',
-        context: {
-          name: name,
-          otp: otp,
-        },
+        context,
       });
+      this.logger.log(`OTP email sent to ${email}`);
+      return true;
     } catch (error) {
-      console.log(error);
+      this.logger.error(`Sync OTP send failed for ${email}`, error);
+      // Fallback: queue for retry if SMTP blipped
+      try {
+        await this.queue.add('sendOtpCodeToEmail', {
+          to: email,
+          from,
+          subject,
+          template: 'email-verification',
+          context,
+        });
+        this.logger.warn(`OTP email queued as fallback for ${email}`);
+        return true;
+      } catch (queueError) {
+        this.logger.error(`OTP queue fallback failed for ${email}`, queueError);
+        throw error;
+      }
     }
   }
 
@@ -64,7 +94,6 @@ export class MailService {
     try {
       const verificationLink = `${appConfig().app.client_app_url}/verify-email?token=${params.token}&email=${params.email}&type=${params.type}`;
 
-      // add to queue
       await this.queue.add('sendVerificationLink', {
         to: params.email,
         subject: 'Verify Your Email',
@@ -75,7 +104,7 @@ export class MailService {
         },
       });
     } catch (error) {
-      console.log(error);
+      this.logger.error('Failed to queue verification link', error);
     }
   }
 }
