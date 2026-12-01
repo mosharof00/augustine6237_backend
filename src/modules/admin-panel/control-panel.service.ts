@@ -1,12 +1,22 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { WalletService } from 'src/modules/wallet/wallet.service';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto';
 import { FeatureBetDto } from './dto/feature-bet.dto';
 import { ReviewWithdrawalDto } from './dto/review-withdrawal.dto';
+import { AdminWalletCreditDto } from './dto/admin-wallet-credit.dto';
+import { UpdateFxRateDto } from './dto/update-fx-rate.dto';
 
 @Injectable()
 export class ControlPanelService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly walletService: WalletService,
+  ) {}
 
   async getOverview() {
     const totalUsers = await this.prisma.user.count();
@@ -235,5 +245,51 @@ export class ControlPanelService {
         processed_at: new Date().toISOString(),
       };
     }
+  }
+
+  /** Staging admin NGN credit (R-028). */
+  async creditWallet(dto: AdminWalletCreditDto, adminId?: string) {
+    return this.walletService.adminCredit(
+      dto.user_id,
+      dto.amount,
+      dto.note,
+      adminId,
+    );
+  }
+
+  /** Admin company USD→NGN FX rate (R-027 / DEC-009). */
+  async updateFxRate(dto: UpdateFxRateDto, adminId?: string) {
+    if (dto.company_usd_ngn_rate < 1) {
+      throw new BadRequestException('FX rate must be at least 1');
+    }
+
+    let config = await this.prisma.platformFeeConfig.findFirst({
+      orderBy: { created_at: 'desc' },
+    });
+
+    if (config) {
+      config = await this.prisma.platformFeeConfig.update({
+        where: { id: config.id },
+        data: {
+          company_usd_ngn_rate: dto.company_usd_ngn_rate,
+          updated_by: adminId,
+        },
+      });
+    } else {
+      config = await this.prisma.platformFeeConfig.create({
+        data: {
+          commission_rate: 10.0,
+          applies_to_profit: true,
+          company_usd_ngn_rate: dto.company_usd_ngn_rate,
+          description: 'Default platform commission on net winning profit',
+          updated_by: adminId,
+        },
+      });
+    }
+
+    return {
+      company_usd_ngn_rate: Number(config.company_usd_ngn_rate).toFixed(4),
+      updated_at: config.updated_at,
+    };
   }
 }

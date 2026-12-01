@@ -17,6 +17,29 @@ import { ResolveBetDto } from './dto/resolve-bet.dto';
 export class BetsService {
   constructor(private prisma: PrismaService) {}
 
+  /** R-023 PlayStation metadata block for API responses */
+  private playstationFields(bet: any) {
+    if (!bet?.ps_mode && bet?.category !== 'PLAYSTATION') {
+      return null;
+    }
+    return {
+      ps_mode: bet.ps_mode ?? null,
+      console_type: bet.console_type ?? null,
+      game_title: bet.game_title ?? null,
+      game_edition: bet.game_edition ?? null,
+      creator_team: bet.creator_team ?? null,
+      creator_ea_id: bet.creator_ea_id ?? null,
+      opponent_team: bet.opponent_team ?? null,
+      opponent_ea_id: bet.opponent_ea_id ?? null,
+      match_duration_minutes: bet.match_duration_minutes ?? 6,
+      match_duration_note:
+        'Full regulation match is 6 minutes (two 3-minute halves).',
+      accepted_at: bet.accepted_at ?? null,
+      score_deadline_at: bet.score_deadline_at ?? null,
+      countdown_minutes: 40,
+    };
+  }
+
   private formatOutcomes(bet: any) {
     const total = Number(bet.total_pool) || 0;
     if (bet.outcomes && bet.outcomes.length > 0) {
@@ -151,6 +174,9 @@ export class BetsService {
         oppose_pool: bet.oppose_pool.toString(),
         is_featured: bet.is_featured,
         country: bet.country,
+        publicly_verifiable: bet.publicly_verifiable,
+        verification_note: bet.verification_note,
+        playstation: this.playstationFields(bet),
         outcomes: this.formatOutcomes(bet),
         comments_count: bet._count.comments,
         created_at: bet.created_at,
@@ -359,6 +385,10 @@ export class BetsService {
         total_pool: bet.total_pool.toString(),
         back_pool: bet.back_pool.toString(),
         oppose_pool: bet.oppose_pool.toString(),
+        country: bet.country,
+        publicly_verifiable: bet.publicly_verifiable,
+        verification_note: bet.verification_note,
+        playstation: this.playstationFields(bet),
         outcomes: this.formatOutcomes(bet),
         comments_count: bet._count.comments,
         created_at: bet.created_at,
@@ -374,11 +404,54 @@ export class BetsService {
 
   async createBet(creatorId: string, dto: CreateBetDto) {
     const stake = dto.initial_stake ? Number(dto.initial_stake) : 0;
-    const isPrivate = dto.is_private === true;
-    const betType = dto.bet_type ?? 'BINARY';
+    const psMode = dto.ps_mode;
+    const isPlaystation = Boolean(psMode);
+    // ONLINE_PRIVATE / LOCAL_PRIVATE force private + invite; ONLINE_PUBLIC stays public
+    const isPrivate =
+      dto.is_private === true ||
+      psMode === 'ONLINE_PRIVATE' ||
+      psMode === 'LOCAL_PRIVATE';
+    const betType = isPlaystation ? 'BINARY' : (dto.bet_type ?? 'BINARY');
     const inviteCode = isPrivate
       ? `BET-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
       : null;
+    const category = isPlaystation ? 'PLAYSTATION' : (dto.category ?? 'SPORTS');
+
+    if (isPlaystation) {
+      if (!dto.console_type?.trim() || !dto.game_title?.trim()) {
+        throw new BadRequestException(
+          'PlayStation bets require console_type and game_title',
+        );
+      }
+      if (!dto.creator_team?.trim()) {
+        throw new BadRequestException('PlayStation bets require creator_team');
+      }
+      if (
+        (psMode === 'ONLINE_PUBLIC' || psMode === 'ONLINE_PRIVATE') &&
+        !dto.creator_ea_id?.trim()
+      ) {
+        throw new BadRequestException(
+          'Online PlayStation bets require creator_ea_id',
+        );
+      }
+      if (!stake || stake <= 0) {
+        throw new BadRequestException(
+          'PlayStation bets require a positive initial_stake',
+        );
+      }
+    }
+
+    const psData = isPlaystation
+      ? {
+          ps_mode: psMode!,
+          console_type: dto.console_type!.trim(),
+          game_title: dto.game_title!.trim(),
+          game_edition: dto.game_edition?.trim() || null,
+          creator_team: dto.creator_team!.trim(),
+          creator_ea_id: dto.creator_ea_id?.trim() || null,
+          match_duration_minutes: dto.match_duration_minutes ?? 6,
+        }
+      : {};
 
     if (betType === 'CUSTOM') {
       if (!dto.outcomes || dto.outcomes.length < 2) {
@@ -391,17 +464,20 @@ export class BetsService {
         data: {
           title: dto.title,
           description: dto.description,
-          category: dto.category ?? 'SPORTS',
+          category,
           creator_id: creatorId,
           status: 'ACTIVE',
           bet_type: 'CUSTOM',
           is_private: isPrivate,
           invite_code: inviteCode,
           country: dto.country ?? 'GLOBAL',
+          publicly_verifiable: dto.publicly_verifiable ?? true,
+          verification_note: dto.verification_note?.trim() || null,
           deadline: new Date(dto.deadline),
           total_pool: stake,
           back_pool: 0,
           oppose_pool: 0,
+          ...psData,
         },
         include: {
           creator: {
@@ -466,6 +542,9 @@ export class BetsService {
           total_pool: bet.total_pool.toString(),
           back_pool: '0.00',
           oppose_pool: '0.00',
+          country: bet.country,
+          publicly_verifiable: bet.publicly_verifiable,
+          verification_note: bet.verification_note,
           outcomes: this.formatOutcomes(betWithOutcomes),
           comments_count: 0,
           created_at: bet.created_at,
@@ -488,17 +567,24 @@ export class BetsService {
       data: {
         title: dto.title,
         description: dto.description,
-        category: dto.category ?? 'SPORTS',
+        category,
         creator_id: creatorId,
         status: 'ACTIVE',
         bet_type: 'BINARY',
         is_private: isPrivate,
         invite_code: inviteCode,
         country: dto.country ?? 'GLOBAL',
+        publicly_verifiable: isPlaystation
+          ? false
+          : (dto.publicly_verifiable ?? true),
+        verification_note: isPlaystation
+          ? 'Dual score submit + optional proof screenshot (R-023)'
+          : dto.verification_note?.trim() || null,
         deadline: new Date(dto.deadline),
         total_pool: totalPool,
         back_pool: backPool,
         oppose_pool: opposePool,
+        ...psData,
       },
       include: {
         creator: {
@@ -540,6 +626,10 @@ export class BetsService {
         total_pool: bet.total_pool.toString(),
         back_pool: bet.back_pool.toString(),
         oppose_pool: bet.oppose_pool.toString(),
+        country: bet.country,
+        publicly_verifiable: bet.publicly_verifiable,
+        verification_note: bet.verification_note,
+        playstation: this.playstationFields(bet),
         outcomes: this.formatOutcomes(bet),
         comments_count: 0,
         created_at: bet.created_at,
@@ -1554,6 +1644,12 @@ export class BetsService {
       throw new BadRequestException('Bet has already been resolved');
     }
 
+    if (bet.escrow_status === 'DISPUTED') {
+      throw new BadRequestException(
+        'Cannot resolve bet while a dispute is open — hold payout until dispute is resolved (R-021)',
+      );
+    }
+
     // Recalculate matches first to ensure matched/unmatched stakes are up to date
     await this.recalculateBetMatches(betId);
 
@@ -1851,6 +1947,178 @@ export class BetsService {
         total_commission_collected: totalCommission.toFixed(2),
         net_payout_pool: netPayoutPool.toFixed(2),
         participant_fees: participantFees,
+      },
+    };
+  }
+
+  /**
+   * Bet Chat (R-020 / DEC-008): unlock after join; one thread per bet;
+   * each user only sees messages from their join time onward.
+   */
+  private async requireBetParticipant(betId: string, userId: string) {
+    const bet = await this.prisma.bet.findFirst({ where: { id: betId } });
+    if (!bet) {
+      throw new NotFoundException('Bet not found');
+    }
+
+    const membership = await this.prisma.betParticipant.findFirst({
+      where: { bet_id: betId, user_id: userId },
+      orderBy: { created_at: 'asc' },
+    });
+    if (!membership) {
+      throw new ForbiddenException(
+        'Bet Chat is available only after you join this bet',
+      );
+    }
+
+    return { bet, membership };
+  }
+
+  private async ensureBetConversation(betId: string) {
+    let conversation = await this.prisma.conversation.findFirst({
+      where: { betId },
+    });
+
+    if (!conversation) {
+      conversation = await this.prisma.conversation.create({
+        data: { betId },
+      });
+    }
+
+    const stakeHolders = await this.prisma.betParticipant.findMany({
+      where: { bet_id: betId },
+      select: { user_id: true, created_at: true },
+      distinct: ['user_id'],
+      orderBy: { created_at: 'asc' },
+    });
+
+    for (const holder of stakeHolders) {
+      await this.prisma.participant.upsert({
+        where: {
+          conversationId_userId: {
+            conversationId: conversation.id,
+            userId: holder.user_id,
+          },
+        },
+        create: {
+          conversationId: conversation.id,
+          userId: holder.user_id,
+          joinedAt: holder.created_at,
+          role: 'participant',
+        },
+        update: {},
+      });
+    }
+
+    return conversation;
+  }
+
+  async getBetChat(betId: string, userId: string) {
+    const { membership } = await this.requireBetParticipant(betId, userId);
+    const conversation = await this.ensureBetConversation(betId);
+
+    const chatParticipant = await this.prisma.participant.findUnique({
+      where: {
+        conversationId_userId: {
+          conversationId: conversation.id,
+          userId,
+        },
+      },
+    });
+
+    const visibleFrom =
+      chatParticipant?.joinedAt ?? membership.created_at ?? new Date(0);
+
+    const messages = await this.prisma.message.findMany({
+      where: {
+        conversationId: conversation.id,
+        createdAt: { gte: visibleFrom },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 200,
+      include: {
+        sender: {
+          select: { id: true, name: true, username: true, avatar: true },
+        },
+      },
+    });
+
+    const roster = await this.prisma.participant.findMany({
+      where: { conversationId: conversation.id },
+      include: {
+        user: {
+          select: { id: true, name: true, username: true, avatar: true },
+        },
+      },
+    });
+
+    return {
+      success: true,
+      data: {
+        bet_id: betId,
+        conversation_id: conversation.id,
+        mode: roster.length <= 2 ? 'DIRECT' : 'GROUP',
+        participant_count: roster.length,
+        visible_from: visibleFrom,
+        participants: roster.map((p) => ({
+          user_id: p.userId,
+          name: p.user?.name,
+          username: p.user?.username,
+          avatar_url: p.user?.avatar,
+          joined_at: p.joinedAt,
+        })),
+        messages: messages.map((m) => ({
+          id: m.id,
+          text: m.text,
+          created_at: m.createdAt,
+          sender: {
+            id: m.sender.id,
+            name: m.sender.name,
+            username: m.sender.username,
+            avatar_url: m.sender.avatar,
+          },
+        })),
+      },
+    };
+  }
+
+  async postBetChatMessage(betId: string, userId: string, text: string) {
+    await this.requireBetParticipant(betId, userId);
+    const conversation = await this.ensureBetConversation(betId);
+
+    const message = await this.prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        senderId: userId,
+        text: text.trim(),
+        status: 'SENT',
+        attachments: [],
+      },
+      include: {
+        sender: {
+          select: { id: true, name: true, username: true, avatar: true },
+        },
+      },
+    });
+
+    await this.prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { updatedAt: new Date() },
+    });
+
+    return {
+      success: true,
+      message: 'Message sent',
+      data: {
+        id: message.id,
+        text: message.text,
+        created_at: message.createdAt,
+        sender: {
+          id: message.sender.id,
+          name: message.sender.name,
+          username: message.sender.username,
+          avatar_url: message.sender.avatar,
+        },
       },
     };
   }

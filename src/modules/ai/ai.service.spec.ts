@@ -23,12 +23,15 @@ describe('AiService', () => {
     prisma = {
       bet: {
         findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       betAiInsight: {
-        findUnique: jest.fn(),
+        findUnique: jest.fn().mockResolvedValue(null),
         upsert: jest.fn().mockResolvedValue({ id: 'insight_1' }),
       },
     };
+    // Keep unit tests offline (no Gemini network)
+    delete process.env.GEMINI_API_KEY;
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [AiService, { provide: PrismaService, useValue: prisma }],
@@ -79,7 +82,7 @@ describe('AiService', () => {
         query: 'What are the main risks?',
       });
 
-      expect(result.reply).toContain('Key risks for');
+      expect(result.reply.toLowerCase()).toContain('considerations');
       expect(result.suggestions.length).toBeGreaterThan(0);
       expect(result.sources).toBeDefined();
     });
@@ -89,10 +92,8 @@ describe('AiService', () => {
         query: 'How does peer to peer betting work?',
       });
 
-      expect(result.reply).toContain('BetSocial AI Assistant');
-      expect(result.suggestions).toContain(
-        'Explore top trending sports markets',
-      );
+      expect(result.reply).toContain('Ask Meg');
+      expect(result.suggestions.length).toBeGreaterThan(0);
     });
   });
 

@@ -67,6 +67,7 @@ describe('FeesService', () => {
         data: {
           commission_rate: 10.0,
           applies_to_profit: true,
+          company_usd_ngn_rate: 1600.0,
           description: 'Default platform commission on net winning profit',
         },
       });

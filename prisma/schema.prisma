@@ -208,6 +208,8 @@ model Conversation {
   id           String        @id @default(cuid())
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+  /// Bet Chat (R-020): one conversation per bet when set.
+  betId        String?       @unique
   messages     Message[]
   participants Participant[]
 }
@@ -507,6 +509,10 @@ model Bet {
   is_private  Boolean      @default(false)
   is_featured Boolean      @default(false)
   country     String?
+  /// R-025: Can the outcome be checked via a public source?
+  publicly_verifiable Boolean @default(true)
+  /// Public source URL/name when verifiable; otherwise evidence participants should submit.
+  verification_note   String?
   invite_code String?      @unique
   deadline    DateTime?
   total_pool     Decimal          @default(0.0)
@@ -521,6 +527,19 @@ model Bet {
   escrow_status      String           @default("LOCKED")
   commission_rate    Decimal          @default(10.0) @db.Decimal(5, 2)
   commission_amount  Decimal          @default(0.0) @db.Decimal(10, 2)
+  /// R-023 / DEC-011 PlayStation bet mode (null = normal bet)
+  ps_mode            String?
+  console_type       String?
+  game_title         String?
+  game_edition       String?
+  creator_team       String?
+  creator_ea_id      String?
+  opponent_team      String?
+  opponent_ea_id     String?
+  /// Full regulation match length in minutes (client: 6 = two 3-minute halves)
+  match_duration_minutes Int          @default(6)
+  accepted_at        DateTime?
+  score_deadline_at  DateTime?
   created_at     DateTime         @default(now())
   updated_at  DateTime     @updatedAt
 
@@ -533,6 +552,23 @@ model Bet {
   ai_insight   BetAiInsight?
 
   @@map("bets")
+}
+
+/// Admin-configurable PlayStation / console game form templates (R-023)
+model GamingGameForm {
+  id           String   @id @default(cuid())
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+  console_type String
+  game_title   String
+  game_edition String?
+  /// ONLINE | LOCAL — which play modes this form supports
+  play_modes   String[] @default(["ONLINE", "LOCAL"])
+  requires_ea_id Boolean @default(true)
+  is_active    Boolean  @default(true)
+  sort_order   Int      @default(0)
+
+  @@map("gaming_game_forms")
 }
 
 model GamingMatchCheck {
@@ -636,6 +672,8 @@ model PlatformFeeConfig {
   id                String   @id @default(cuid())
   commission_rate   Decimal  @default(10.0) @db.Decimal(5, 2)
   applies_to_profit Boolean  @default(true)
+  /// Admin company USD→NGN rate for crypto/display conversion (R-027 / DEC-009).
+  company_usd_ngn_rate Decimal @default(1600.0) @db.Decimal(12, 4)
   description       String?  @default("Default platform commission on net winning profit")
   updated_by        String?
   updated_at        DateTime @updatedAt

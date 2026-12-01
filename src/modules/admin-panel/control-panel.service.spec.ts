@@ -2,10 +2,15 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { ControlPanelService } from './control-panel.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { WalletService } from 'src/modules/wallet/wallet.service';
 
 describe('ControlPanelService', () => {
   let service: ControlPanelService;
   let prisma: any;
+
+  const mockWalletService = {
+    adminCredit: jest.fn(),
+  };
 
   beforeEach(async () => {
     prisma = {
@@ -69,6 +74,7 @@ describe('ControlPanelService', () => {
       providers: [
         ControlPanelService,
         { provide: PrismaService, useValue: prisma },
+        { provide: WalletService, useValue: mockWalletService },
       ],
     }).compile();
 

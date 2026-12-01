@@ -12,6 +12,7 @@ import { Request } from 'express';
 import { JwtAuthGuard } from 'src/modules/auth/guards/jwt-auth.guard';
 import { GamingService } from './gaming.service';
 import { SubmitGamingScoreDto } from './dto/submit-gaming-score.dto';
+import { AcceptGamingBetDto } from './dto/accept-gaming-bet.dto';
 
 @ApiTags('gaming')
 @ApiBearerAuth()
@@ -19,6 +20,39 @@ import { SubmitGamingScoreDto } from './dto/submit-gaming-score.dto';
 @Controller('gaming')
 export class GamingController {
   constructor(private readonly gamingService: GamingService) {}
+
+  @ApiOperation({
+    summary:
+      'List admin-configurable PlayStation / console game form templates',
+  })
+  @Get('game-forms')
+  async listGameForms() {
+    const data = await this.gamingService.listGameForms();
+    return {
+      success: true,
+      message: 'Gaming game forms retrieved',
+      data,
+    };
+  }
+
+  @ApiOperation({
+    summary:
+      'Accept a PlayStation 1v1 bet (team + EA ID + stake) and start 40-min countdown',
+  })
+  @Post(':bet_id/accept')
+  async acceptBet(
+    @Req() req: Request,
+    @Param('bet_id') betId: string,
+    @Body() dto: AcceptGamingBetDto,
+  ) {
+    const userId = (req.user as any)?.userId ?? (req.user as any)?.id;
+    const data = await this.gamingService.acceptBet(userId, betId, dto);
+    return {
+      success: true,
+      message: 'PlayStation bet accepted — 40-minute countdown started',
+      data,
+    };
+  }
 
   @ApiOperation({
     summary:
@@ -35,9 +69,11 @@ export class GamingController {
     const msg =
       data.status === 'MATCHED'
         ? 'Both player scores matched! Match automatically resolved.'
-        : data.status === 'MISMATCH'
-          ? 'Score mismatch detected! Escalated to dispute resolution queue.'
-          : 'Score recorded. Awaiting opponent score submission.';
+        : data.status === 'DRAW'
+          ? 'Tied score — bet voided and stakes returned.'
+          : data.status === 'MISMATCH'
+            ? 'Score mismatch detected! Escalated to dispute + KYC hold.'
+            : 'Score recorded. Awaiting opponent score submission.';
 
     return {
       success: true,

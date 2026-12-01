@@ -18,6 +18,9 @@ describe('WalletService', () => {
       findMany: jest.fn(),
       create: jest.fn(),
     },
+    platformFeeConfig: {
+      findFirst: jest.fn(),
+    },
     $transaction: jest.fn(),
   };
 
@@ -63,6 +66,9 @@ describe('WalletService', () => {
       mockPrismaService.paymentTransaction.findMany
         .mockResolvedValueOnce([{ amount: 300.0 }, { amount: 200.0 }]) // deposits
         .mockResolvedValueOnce([{ amount: 150.0 }]); // withdrawals
+      mockPrismaService.platformFeeConfig.findFirst.mockResolvedValue({
+        company_usd_ngn_rate: 1600,
+      });
 
       const result = await service.getWallet('u1');
 
@@ -72,7 +78,8 @@ describe('WalletService', () => {
       expect(result.data.escrow_locked).toBe('50.00');
       expect(result.data.total_deposited).toBe('500.00');
       expect(result.data.total_withdrawn).toBe('150.00');
-      expect(result.data.currency).toBe('USD');
+      expect(result.data.currency).toBe('NGN');
+      expect(result.data.company_usd_ngn_rate).toBe('1600.0000');
     });
   });
 
@@ -143,6 +150,7 @@ describe('WalletService', () => {
       expect(res.data.transaction_id).toBe('tx-dep-1');
       expect(res.data.amount).toBe('100.00');
       expect(res.data.new_balance).toBe('200.00');
+      expect(res.data.currency).toBe('NGN');
       expect(res.data.status).toBe('COMPLETED');
     });
   });

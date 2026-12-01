@@ -19,6 +19,7 @@ import { QueryBetsDto } from './dto/query-bets.dto';
 import { JoinBetDto } from './dto/join-bet.dto';
 import { PlaceStakeDto } from './dto/place-stake.dto';
 import { ResolveBetDto } from './dto/resolve-bet.dto';
+import { BetChatMessageDto } from './dto/bet-chat-message.dto';
 
 @ApiTags('bets')
 @Controller('bets')
@@ -161,6 +162,31 @@ export class BetsController {
   async createBet(@Req() req: Request, @Body() dto: CreateBetDto) {
     const currentUserId = (req.user as any)?.userId ?? (req.user as any)?.id;
     return this.betsService.createBet(currentUserId, dto);
+  }
+
+  @ApiOperation({
+    summary:
+      'Bet Chat after join (R-020) — one thread; history from join time onward',
+  })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Get(':id/chat')
+  async getBetChat(@Param('id') id: string, @Req() req: Request) {
+    const currentUserId = (req.user as any)?.userId ?? (req.user as any)?.id;
+    return this.betsService.getBetChat(id, currentUserId);
+  }
+
+  @ApiOperation({ summary: 'Post a Bet Chat message (joiners only)' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/chat/messages')
+  async postBetChatMessage(
+    @Param('id') id: string,
+    @Req() req: Request,
+    @Body() dto: BetChatMessageDto,
+  ) {
+    const currentUserId = (req.user as any)?.userId ?? (req.user as any)?.id;
+    return this.betsService.postBetChatMessage(id, currentUserId, dto.text);
   }
 
   @ApiOperation({ summary: 'Get discussion comments for a bet' })

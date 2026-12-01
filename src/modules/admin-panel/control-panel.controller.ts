@@ -7,13 +7,17 @@ import {
   Param,
   Query,
   UseGuards,
+  Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Request } from 'express';
 import { JwtAuthGuard } from 'src/modules/auth/guards/jwt-auth.guard';
 import { ControlPanelService } from './control-panel.service';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto';
 import { FeatureBetDto } from './dto/feature-bet.dto';
 import { ReviewWithdrawalDto } from './dto/review-withdrawal.dto';
+import { AdminWalletCreditDto } from './dto/admin-wallet-credit.dto';
+import { UpdateFxRateDto } from './dto/update-fx-rate.dto';
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -102,6 +106,29 @@ export class ControlPanelController {
     return {
       success: true,
       message: 'Withdrawal request processed',
+      data,
+    };
+  }
+
+  @ApiOperation({
+    summary: 'Staging admin credit to a user wallet in NGN (R-028)',
+  })
+  @Post('wallet/credit')
+  async creditWallet(@Req() req: Request, @Body() dto: AdminWalletCreditDto) {
+    const adminId = (req.user as any)?.userId ?? (req.user as any)?.id;
+    return this.controlPanelService.creditWallet(dto, adminId);
+  }
+
+  @ApiOperation({
+    summary: 'Update Admin company USD→NGN FX rate (R-027 / DEC-009)',
+  })
+  @Patch('fx-rate')
+  async updateFxRate(@Req() req: Request, @Body() dto: UpdateFxRateDto) {
+    const adminId = (req.user as any)?.userId ?? (req.user as any)?.id;
+    const data = await this.controlPanelService.updateFxRate(dto, adminId);
+    return {
+      success: true,
+      message: 'Company USD→NGN rate updated',
       data,
     };
   }

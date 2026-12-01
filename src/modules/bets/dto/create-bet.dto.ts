@@ -97,13 +97,35 @@ export class CreateBetDto {
 
   @ApiProperty({
     example: 'GB',
-    description: 'Country or region code (e.g. US, GB, NG, CA, or GLOBAL)',
+    description:
+      'Region the bet relates to (R-025). Country/region code e.g. US, GB, NG, CA, or GLOBAL',
     required: false,
     default: 'GLOBAL',
   })
   @IsOptional()
   @IsString()
   country?: string;
+
+  @ApiProperty({
+    example: true,
+    description:
+      'R-025: Can the outcome be publicly verified? Yes = provide source in verification_note; No = describe participant evidence.',
+    required: false,
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  publicly_verifiable?: boolean;
+
+  @ApiProperty({
+    example: 'Official Premier League standings / ESPN match report',
+    description:
+      'Public source when publicly_verifiable=true; otherwise evidence participants can submit.',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  verification_note?: string;
 
   @ApiProperty({
     example: 'BACK',
@@ -114,4 +136,50 @@ export class CreateBetDto {
   @IsOptional()
   @IsIn(['BACK', 'OPPOSE'])
   initial_side?: 'BACK' | 'OPPOSE';
+
+  // —— PlayStation / R-023 ——
+  @ApiProperty({
+    example: 'ONLINE_PUBLIC',
+    description:
+      'PlayStation mode: ONLINE_PUBLIC | ONLINE_PRIVATE | LOCAL_PRIVATE (sets category PLAYSTATION)',
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(['ONLINE_PUBLIC', 'ONLINE_PRIVATE', 'LOCAL_PRIVATE'])
+  ps_mode?: 'ONLINE_PUBLIC' | 'ONLINE_PRIVATE' | 'LOCAL_PRIVATE';
+
+  @ApiProperty({ example: 'PlayStation 5', required: false })
+  @IsOptional()
+  @IsString()
+  console_type?: string;
+
+  @ApiProperty({ example: 'EA SPORTS FC', required: false })
+  @IsOptional()
+  @IsString()
+  game_title?: string;
+
+  @ApiProperty({ example: '26', required: false })
+  @IsOptional()
+  @IsString()
+  game_edition?: string;
+
+  @ApiProperty({ example: 'Spain', required: false })
+  @IsOptional()
+  @IsString()
+  creator_team?: string;
+
+  @ApiProperty({ example: 'Alex_EA', required: false })
+  @IsOptional()
+  @IsString()
+  creator_ea_id?: string;
+
+  @ApiProperty({
+    example: 6,
+    description:
+      'Full match duration in minutes (default 6 = two 3-min halves)',
+    required: false,
+  })
+  @IsOptional()
+  @IsNumber()
+  match_duration_minutes?: number;
 }

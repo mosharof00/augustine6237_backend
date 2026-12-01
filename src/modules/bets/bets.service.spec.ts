@@ -21,6 +21,7 @@ describe('BetsService', () => {
       create: jest.fn(),
       upsert: jest.fn(),
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       update: jest.fn(),
     },
     user: {
@@ -43,6 +44,20 @@ describe('BetsService', () => {
       findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+    },
+    conversation: {
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    participant: {
+      upsert: jest.fn(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+    },
+    message: {
+      findMany: jest.fn(),
+      create: jest.fn(),
     },
   };
 
@@ -217,6 +232,58 @@ describe('BetsService', () => {
       expect(res.success).toBe(true);
       expect(res.data.back_pool).toBe('0');
       expect(res.data.oppose_pool).toBe('50');
+    });
+
+    it('should persist R-025 region and public verification fields', async () => {
+      mockPrismaService.bet.create.mockResolvedValue({
+        id: 'bet-verify',
+        title: 'Arsenal win Saturday?',
+        description: 'Full time result',
+        category: 'SPORTS',
+        creator_id: 'u-1',
+        status: 'ACTIVE',
+        bet_type: 'BINARY',
+        is_private: false,
+        country: 'GB',
+        publicly_verifiable: true,
+        verification_note: 'Premier League official site',
+        deadline: new Date('2026-11-30T18:00:00Z'),
+        total_pool: 25,
+        back_pool: 25,
+        oppose_pool: 0,
+        created_at: new Date('2026-11-30T10:00:00Z'),
+        creator: {
+          id: 'u-1',
+          name: 'Alex',
+          username: 'alexm',
+          avatar: null,
+        },
+      });
+
+      const res = await service.createBet('u-1', {
+        title: 'Arsenal win Saturday?',
+        category: 'SPORTS',
+        country: 'GB',
+        publicly_verifiable: true,
+        verification_note: 'Premier League official site',
+        deadline: '2026-11-30T18:00:00Z',
+        initial_stake: 25,
+        initial_side: 'BACK',
+      });
+
+      expect(res.success).toBe(true);
+      expect(res.data.country).toBe('GB');
+      expect(res.data.publicly_verifiable).toBe(true);
+      expect(res.data.verification_note).toBe('Premier League official site');
+      expect(mockPrismaService.bet.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            country: 'GB',
+            publicly_verifiable: true,
+            verification_note: 'Premier League official site',
+          }),
+        }),
+      );
     });
   });
 
@@ -963,6 +1030,18 @@ describe('BetsService', () => {
         ).rejects.toThrow(BadRequestException);
       });
 
+      it('should throw BadRequestException if resolving while escrow is DISPUTED', async () => {
+        mockPrismaService.bet.findFirst.mockResolvedValue({
+          id: 'bet-disp',
+          status: 'ACTIVE',
+          escrow_status: 'DISPUTED',
+        });
+
+        await expect(
+          service.resolveBet('bet-disp', { winning_side: 'BACK' }),
+        ).rejects.toThrow(BadRequestException);
+      });
+
       it('should resolve binary bet, distribute payouts to winners, refund unmatched, and update user win/loss stats', async () => {
         const betData = {
           id: 'bet-res-2',
@@ -1201,6 +1280,75 @@ describe('BetsService', () => {
         expect(usEntry?.count).toBe(2);
         expect(gbEntry?.count).toBe(1);
       });
+    });
+  });
+
+  describe('Bet Chat (R-020)', () => {
+    it('should forbid chat when user has not joined the bet', async () => {
+      mockPrismaService.bet.findFirst.mockResolvedValue({ id: 'bet-1' });
+      mockPrismaService.betParticipant.findFirst.mockResolvedValue(null);
+
+      await expect(service.getBetChat('bet-1', 'u-outsider')).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('should return messages only from join time onward', async () => {
+      const joinAt = new Date('2026-11-30T12:00:00Z');
+      mockPrismaService.bet.findFirst.mockResolvedValue({ id: 'bet-1' });
+      mockPrismaService.betParticipant.findFirst.mockResolvedValue({
+        user_id: 'u1',
+        created_at: joinAt,
+      });
+      mockPrismaService.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        betId: 'bet-1',
+      });
+      mockPrismaService.betParticipant.findMany.mockResolvedValue([
+        { user_id: 'u1', created_at: joinAt },
+        { user_id: 'u2', created_at: joinAt },
+      ]);
+      mockPrismaService.participant.upsert.mockResolvedValue({});
+      mockPrismaService.participant.findUnique.mockResolvedValue({
+        joinedAt: joinAt,
+      });
+      mockPrismaService.message.findMany.mockResolvedValue([
+        {
+          id: 'm1',
+          text: 'hello',
+          createdAt: new Date('2026-11-30T12:05:00Z'),
+          sender: {
+            id: 'u2',
+            name: 'Sam',
+            username: 'sam',
+            avatar: null,
+          },
+        },
+      ]);
+      mockPrismaService.participant.findMany.mockResolvedValue([
+        {
+          userId: 'u1',
+          joinedAt: joinAt,
+          user: { id: 'u1', name: 'Alex', username: 'alex', avatar: null },
+        },
+        {
+          userId: 'u2',
+          joinedAt: joinAt,
+          user: { id: 'u2', name: 'Sam', username: 'sam', avatar: null },
+        },
+      ]);
+
+      const res = await service.getBetChat('bet-1', 'u1');
+      expect(res.success).toBe(true);
+      expect(res.data.mode).toBe('DIRECT');
+      expect(res.data.messages).toHaveLength(1);
+      expect(mockPrismaService.message.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            createdAt: { gte: joinAt },
+          }),
+        }),
+      );
     });
   });
 });
