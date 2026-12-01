@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Demo data seeder for local BetSocial testing.
+ * Demo data seeder for local BetSocial testing (API-only).
+ * Prefer the Prisma seeder (verified emails + richer fixtures):
+ *   npm run db:seed:demo
  * Usage: node scripts/seed-demo-data.mjs
  */
 const API = process.env.API_URL || 'http://localhost:6001/api';
